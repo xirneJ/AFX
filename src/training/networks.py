@@ -7,6 +7,7 @@ import einops
 
 from src.structs import EasyDict, TensorGroup
 from src.training.network_utils import load_snapshot
+from src.training.xpred import x0_pred_to_velocity
 from src.utils import misc
 from src.utils.os_utils import construct_class_by_name
 from src.structs import DTYPE_STRING_TO_DTYPE, aggregate_variance, TensorLike
@@ -188,6 +189,20 @@ class Diffusion(BaseNetwork):
             c_out = torch.ones_like(sigma) # [b, ...]
             c_in = torch.ones_like(sigma) # [b, ...]
             noise_labels = sigma # [b, ...]
+        elif self.cfg.precond == 'alphaflow_x':
+            # AlphaFlow-X: the head predicts the clean latent z0 instead of the
+            # mean velocity.  Keep AlphaFlow's unit input/output scaling and add
+            # a unit skip so the zero-initialized head starts from z0_hat = z_t,
+            # i.e. u = 0, exactly like AlphaFlow's zero-initialized velocity
+            # head.  The head then learns the clean-latent residual z0 - z_t
+            # (not a velocity).  The conversion to velocity happens in
+            # `_forward` below.
+            assert not self.cfg.get('reparam_recflow_from_xpred', False), \
+                "reparam_recflow_from_xpred is a RecFlow autoencoder option and is incompatible with alphaflow_x."
+            c_skip = torch.ones_like(sigma) # [b, ...]
+            c_out = torch.ones_like(sigma) # [b, ...]
+            c_in = torch.ones_like(sigma) # [b, ...]
+            noise_labels = sigma # [b, ...]
         else:
             raise NotImplementedError(f"Unknown preconditioning {self.cfg.precond}")
 
@@ -236,10 +251,32 @@ class Diffusion(BaseNetwork):
         x_skip = (c_skip * x_noised) if misc.all_not_none([x_noised, c_skip]) else None # [b, l, c, h, w] or None
         diffusion_output = (c_out * output + (0.0 if x_skip is None else x_skip)) if output is not None else None # [b, l, c, h, w]
 
+        # AlphaFlow-X: after the unit skip, diffusion_output is the clean-latent
+        # prediction z0_hat, not the mean velocity u.  Convert it back to the
+        # mean velocity that the rest of the AlphaFlow stack (loss, JVP, sampler)
+        # expects.  Keeping this conversion inside `_forward` is important: the
+        # mean-flow JVP differentiates the *converted* velocity, so the explicit
+        # 1/t term is part of the derivative.  Differentiating only the raw head
+        # output would miss it.
+        #
+        # Note that for r > 0, z0_pred is still the clean latent at t=0, not
+        # z_r.  The mean velocity over [t, r] is (z_t - z0_pred) / t; using
+        # (z_t - z0_pred) / (t - r) would be wrong unless r == 0.
+        x0_pred = None
+        if self.cfg.precond == 'alphaflow_x' and diffusion_output is not None:
+            assert x_noised is not None and sigma is not None, \
+                "AlphaFlow-X requires x_noised and sigma to convert z0 predictions to velocity."
+            x0_pred = diffusion_output # [b, l, c, h, w]
+            diffusion_output = x0_pred_to_velocity(
+                x_noised, x0_pred, sigma, t_eps=self.cfg.get('xpred_t_eps', 1e-3),
+            ) # [b, l, c, h, w]
+
         # Post-process the extra "metadata-kind-of" output.
         if extra_output is not None:
             assert isinstance(extra_output, dict), f"Expected extra_output to be a dict, got {type(extra_output)}"
             extra_output['logvar'] = self.logvar_net(noise_labels) if self.logvar_net is not None else None # [b, 1, 1, 1, 1] or None
+            if x0_pred is not None:
+                extra_output['x0_pred'] = x0_pred # [b, l, c, h, w]. Exposed so samplers can decode the direct clean-latent prediction.
             # DDP/FSDP fix (even FSDP fails with "RuntimeError: Cannot writeback when the parameter shape changes" when there are unused parameters).
             diffusion_output = (diffusion_output + 0.0 * extra_output['logvar'].max()) if diffusion_output is not None and extra_output['logvar'] is not None else diffusion_output
         video_shape = None if diffusion_output is None and x_noised is None else (diffusion_output.shape if diffusion_output is not None else x_noised.shape)
@@ -372,6 +409,9 @@ class LatentDiffusion(Diffusion):
         latents_noised = self.maybe_break_latents(x_noised) # [b, (t ct) c (h ch) (w cw)]
         out = super()._forward(latents_noised, *args, return_extra_output=return_extra_output, **kwargs)
         latents_denoised = self.maybe_unbreak_latents(out[0] if return_extra_output else out) # [b, t, c, h, w]
+        if return_extra_output and out[1] is not None and out[1].get('x0_pred') is not None:
+            # x0_pred is produced in the broken latent layout; restore the public latent layout.
+            out[1]['x0_pred'] = self.maybe_unbreak_latents(out[1]['x0_pred']) # [b, t, c, h, w]
         return (latents_denoised, out[1]) if return_extra_output else latents_denoised
 
 #----------------------------------------------------------------------------

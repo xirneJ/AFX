@@ -90,6 +90,42 @@ python infra/launch.py alphaflow-sigmoid-latentspace-B-2 wandb.enabled=false
 
 A full list of possible arguments for the launch script can be found in `./configs/infra.yaml`.
 
+## AlphaFlow-X (clean-latent / x-prediction)
+
+AlphaFlow-X keeps the AlphaFlow data space, VAE, DiT backbone, time/`r`
+sampling, alpha curriculum, FM/MF schedule, loss and optimizer unchanged.  The
+only algorithmic change is the output parameterization: the single output head
+predicts the clean latent `z0` instead of the mean velocity `u`.
+
+```text
+z_t = (1 - t) * z0 + t * z1,        v = z1 - z0
+z0_hat = z_t + F_theta(z_t, t, r, y) # clean-latent residual head (unit skip)
+u_theta = (z_t - z0_hat) / clip(t, xpred_t_eps, 1)
+```
+
+The unit skip keeps the zero-initialized head's initial velocity at zero
+(`z0_hat = z_t` => `u_theta = 0`), matching AlphaFlow's velocity-head
+initialization; the head itself learns `z0 - z_t`, not a velocity.  The
+conversion back to velocity is part of the differentiable graph, so the
+MeanFlow JVP differentiates the converted `u_theta` (including the explicit
+`1/t` term), while the target-side bootstrap, stop-gradient placement, Euler
+half-step and loss stay the same as AlphaFlow.  At inference the sampler decodes
+the head's direct `z0_hat`; multi-step state updates still use the converted
+velocity.
+
+Select the new parameterization with `model=dit_alphaflow_x_ldm` (or
+`model=dit_alphaflow_x` for a pixel-space model):
+
+```bash
+torchrun --max-restarts=0 --standalone --nproc-per-node=8 infra/launch.py \
+  alphaflow-x-sigmoid-latentspace-B-2 direct_launch=true wandb.enabled=false
+```
+
+`xpred_t_eps` (default `1e-3`) is only a numerical floor for the conversion; it
+does not change the AlphaFlow time distribution.  The head learns a different
+target than a released AlphaFlow velocity checkpoint, so existing checkpoints
+must be retrained rather than loaded into an `alphaflow_x` config.
+
 ## Citation
 <details open>
 <summary> bibtex </summary>

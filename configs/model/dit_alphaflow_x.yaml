@@ -1,0 +1,9 @@
+defaults:
+  - dit_alphaflow.yaml
+  - _self_
+
+# AlphaFlow-X: same backbone/data/loss as AlphaFlow, but the output head
+# predicts the clean latent z0 instead of the mean velocity u.  The conversion
+# back to velocity lives in src/training/networks.py.
+precond: alphaflow_x
+xpred_t_eps: 0.001

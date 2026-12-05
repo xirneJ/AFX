@@ -518,6 +518,10 @@ class AlphaFlowLoss(RecFlowLoss):
         if batch_size_mf == 0:
             return mean_velocity
 
+        # For precond='alphaflow_x', `net` converts its clean-latent prediction
+        # to velocity inside Diffusion._forward.  The JVP below therefore
+        # differentiates the converted u (including the explicit 1/t term), not
+        # the raw head output, while keeping the AlphaFlow target unchanged.
         _, videos_dudt_mf = jvp(
             wrap_net,
             (x_t_mf, t_next_mf, t_mf),
@@ -583,7 +587,7 @@ class AlphaFlowLoss(RecFlowLoss):
             cond=cond,
             augment_labels=augment_labels,
             return_extra_output=True
-        ) # [b, t, c, h, w]
+        ) # [b, t, c, h, w]. For alphaflow_x this is already converted to velocity.
 
         ## Adaptive loss
         loss_unscaled = ((pred_mean_velocity - mean_velocity) ** 2).flatten(1).mean(1) # [b]

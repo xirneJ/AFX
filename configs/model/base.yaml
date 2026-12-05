@@ -5,9 +5,10 @@ defaults:
 
 arch: ~
 arch_short: ${.arch}
-precond: recflow # Preconditioning & loss function. One of ['vp', 've', 'edm'].
+precond: recflow # Preconditioning / output parameterization. One of ['edm', 'xpred', 'recflow', 'alphaflow', 'alphaflow_x'].
 target_class: src.training.networks.Diffusion
 sigma_data: 0.5
+xpred_t_eps: 0.001 # Numerical floor for t in the alphaflow_x conversion (u = (z_t - z0_pred) / clip(t, xpred_t_eps, 1)).
 ema_halflife_steps: 500 # EMA half-life in the number of steps.
 ema_rampup_ratio: 0.05 # EMA rampup ratio.
 ema_update_freq: 1 # Update on each step.

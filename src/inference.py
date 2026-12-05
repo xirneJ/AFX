@@ -7,8 +7,15 @@ import einops
 
 from src.structs import TensorLike
 from src.structs import EasyDict, TensorGroup
+from src.training.xpred import apply_cfg_to_x0
 from src.utils.os_utils import lean_tqdm
 from src.utils import misc
+
+#----------------------------------------------------------------------------
+
+def _get_x0_pred(extra_output) -> TensorLike | None:
+    """Return the model's direct clean-latent prediction, when it provides one."""
+    return None if extra_output is None else extra_output.get('x0_pred')
 
 #----------------------------------------------------------------------------
 
@@ -192,18 +199,29 @@ def reverse_recflow_step(
     sigma_next = torch.zeros_like(t_next) if sampling_cfg.enable_consistency_sampling else t_next
     model_kwargs.update({"sigma_next": sigma_next} if sampling_cfg.enable_trajectory_sampling else {})
     velocity_cur, extra_output = net(x_cur, sigma=t_cur, sc_latents=sc_latents, return_extra_output=True, **model_kwargs) # [b, t, c, h, w], <any>
+    x0_cur = _get_x0_pred(extra_output) # [b, t, c, h, w] or None
 
     # Applying CFG (supports batch-wise and spatio-temporal difference).
     t_cur_item = t_cur[0].item() if isinstance(t_cur, torch.Tensor) else next(iter(t_cur[0].values())).item() # [1]
     cur_cfg_scale = sampling_cfg.cfg.scale if sampling_cfg.cfg.t_min <= t_cur_item <= sampling_cfg.cfg.t_max else 1.0 # [1]
     if cur_cfg_scale != 1.0:
-        velocity_cur_uncond, _ = net(x_cur, t_cur, sc_latents=sc_latents, return_extra_output=True, force_label_dropout=True, **model_kwargs) # [b, t, c, h, w], <any>
+        velocity_cur_uncond, extra_output_uncond = net(x_cur, t_cur, sc_latents=sc_latents, return_extra_output=True, force_label_dropout=True, **model_kwargs) # [b, t, c, h, w], <any>
         velocity_cur = velocity_cur_uncond + cur_cfg_scale * (velocity_cur - velocity_cur_uncond) # [b, t, c, h, w]
+        x0_cur_uncond = _get_x0_pred(extra_output_uncond)
+        if x0_cur is not None and x0_cur_uncond is not None:
+            # AlphaFlow-X: guide in clean-latent space so the direct z0 output can be decoded.
+            x0_cur = apply_cfg_to_x0(x0_cur, x0_cur_uncond, cur_cfg_scale) # [b, t, c, h, w]
 
     velocity_cur = velocity_cur.to(dtype) # [b, t, c, h, w]
+    x0_cur = x0_cur.to(dtype) if x0_cur is not None else None # [b, t, c, h, w] or None
     sc_latents = extra_output.sc_latents if use_sc_latents else None # [b, lat_count, lat_dim]
 
-    x_denoised = x_cur - t_cur * velocity_cur # [b, t, c, h, w]
+    # AlphaFlow-X predicts the clean latent directly.  Use it for decoding instead of
+    # recomputing z_t - t * u; for AlphaFlow (velocity head) this falls back to the
+    # original expression.  Note that x0_cur is the clean latent at t=0, not z_r, so
+    # it must not be used as the interval endpoint for r > 0; state updates use the
+    # converted velocity below.
+    x_denoised = x0_cur if x0_cur is not None else x_cur - t_cur * velocity_cur # [b, t, c, h, w]
     if not sampling_cfg.enable_consistency_sampling:
         # Euler step in reverse time
         x_next = x_cur - delta_t * velocity_cur # [b, t, c, h, w]

@@ -163,3 +163,18 @@ alphaflow-sigmoid-latentspace-XL-2-cfg-training:
   _inherit_: alphaflow-latentspace-XL-2-cfg-training
   overrides:
     loss: {ratio_fm: {scheduler: constant, initial_value: 0.5}, alpha: {scheduler: sigmoid, initial_value: 1.0, end_value: 0, change_init_steps: 600000, change_end_steps: 1000000, clamp_value: 0.005, gamma: 25.0}, clamp_utgt: 4.0}
+
+# AlphaFlow-X (clean-latent / x-prediction)
+#----------------------------------------------------------------------------
+# Same data space, backbone, time/alpha curriculum and loss as alphaflow;
+# only the output head parameterization changes (z0 instead of mean velocity).
+
+alphaflow-x-sigmoid-latentspace-B-2:
+  _inherit_: alphaflow-sigmoid-latentspace-B-2
+  overrides:
+    model: {precond: alphaflow_x, xpred_t_eps: 0.001}
+
+alphaflow-x-sigmoid-latentspace-B-2-cfg-training:
+  _inherit_: alphaflow-sigmoid-latentspace-B-2-cfg-training
+  overrides:
+    model: {precond: alphaflow_x, xpred_t_eps: 0.001}

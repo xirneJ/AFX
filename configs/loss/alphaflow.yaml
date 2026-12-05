@@ -2,6 +2,8 @@ defaults:
   - recflow.yaml
   - _self_
 
+# Also used by AlphaFlow-X: the loss is unchanged, only the model output
+# parameterization (model.precond=alphaflow_x) differs.
 name: alphaflow
 target: src.training.loss.AlphaFlowLoss
 
