@@ -19,7 +19,9 @@ before_train_commands_common:
 
   # These exports are copy-pasted from LSVG H100 jobs and are needed.
   - export TORCH_NCCL_HEARTBEAT_TIMEOUT_SEC=1800
-  - export NCCL_SOCKET_IFNAME=eth
+  # NOTE: do not hard-code the network interface here. Set NCCL_SOCKET_IFNAME in
+  # your shell if multi-GPU NCCL needs a specific interface (`ip -o link show`).
+  # - export NCCL_SOCKET_IFNAME=eth
   - export PYTHONUNBUFFERED=1
   - export FI_EFA_FORK_SAFE=1
   - export TORCH_NCCL_ASYNC_ERROR_HANDLING=1
