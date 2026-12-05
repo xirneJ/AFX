@@ -105,8 +105,12 @@ u_theta = (z_t - z0_hat) / clip(t, xpred_t_eps, 1)
 
 The unit skip keeps the zero-initialized head's initial velocity at zero
 (`z0_hat = z_t` => `u_theta = 0`), matching AlphaFlow's velocity-head
-initialization; the head itself learns `z0 - z_t`, not a velocity.  The
-conversion back to velocity is part of the differentiable graph, so the
+initialization; the head itself learns `z0 - z_t`, not a velocity.  Here
+`z0_hat` is the latent prediction obtained by extrapolating the interval mean
+velocity to `t=0`: for `r=0` it is the clean-latent prediction, while for `r>0`
+it must not be confused with the interval endpoint `z_r`.
+
+The conversion back to velocity is part of the differentiable graph, so the
 MeanFlow JVP differentiates the converted `u_theta` (including the explicit
 `1/t` term), while the target-side bootstrap, stop-gradient placement, Euler
 half-step and loss stay the same as AlphaFlow.  At inference the sampler decodes

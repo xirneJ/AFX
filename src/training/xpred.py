@@ -2,9 +2,10 @@
 
 AlphaFlow-X keeps the AlphaFlow data space, backbone and loss, but changes the
 semantics of the output head: instead of predicting the mean velocity ``u`` it
-predicts the clean latent ``z_0`` (with a unit skip, the head learns the
-residual ``z0 - z_t``).  The mean velocity that the AlphaFlow loss and sampler
-operate on is recovered with
+predicts ``z0_hat``, the latent prediction obtained by extrapolating the
+interval mean velocity to ``t = 0`` (with a unit skip, the head learns the
+residual ``z0_hat - z_t``).  The mean velocity that the AlphaFlow loss and
+sampler operate on is recovered with
 
     u = (z_t - z0_pred) / clip(t, t_eps, 1)
 
@@ -44,10 +45,10 @@ def x0_pred_to_velocity(
         The mean velocity ``u`` with the same shape as ``x_t``.
 
     Note:
-        For ``r > 0`` this velocity is the mean velocity over ``[t, r]`` used by
-        AlphaFlow, but ``x0_pred`` is still the clean latent at ``t = 0``.  In
-        particular, ``x0_pred != z_r`` for ``r > 0`` and one must not treat the
-        head output as the interval endpoint.
+        ``x0_pred`` is the latent prediction obtained by extrapolating the
+        interval mean velocity to ``t = 0``.  For ``r = 0`` it corresponds to
+        the clean-latent prediction.  For ``r > 0`` it must not be confused
+        with the interval endpoint ``z_r``; the head output is not ``z_r``.
     """
     if not torch.is_tensor(t):
         t = torch.as_tensor(t, dtype=x_t.dtype, device=x_t.device)

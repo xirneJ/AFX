@@ -251,7 +251,7 @@ class Diffusion(BaseNetwork):
         x_skip = (c_skip * x_noised) if misc.all_not_none([x_noised, c_skip]) else None # [b, l, c, h, w] or None
         diffusion_output = (c_out * output + (0.0 if x_skip is None else x_skip)) if output is not None else None # [b, l, c, h, w]
 
-        # AlphaFlow-X: after the unit skip, diffusion_output is the clean-latent
+        # AlphaFlow-X: after the unit skip, diffusion_output is the latent
         # prediction z0_hat, not the mean velocity u.  Convert it back to the
         # mean velocity that the rest of the AlphaFlow stack (loss, JVP, sampler)
         # expects.  Keeping this conversion inside `_forward` is important: the
@@ -259,8 +259,11 @@ class Diffusion(BaseNetwork):
         # 1/t term is part of the derivative.  Differentiating only the raw head
         # output would miss it.
         #
-        # Note that for r > 0, z0_pred is still the clean latent at t=0, not
-        # z_r.  The mean velocity over [t, r] is (z_t - z0_pred) / t; using
+        # z0_pred is the latent prediction obtained by extrapolating the
+        # interval mean velocity to t=0.
+        # For r=0, it corresponds to the clean-latent prediction.
+        # For r>0, it must not be confused with the interval endpoint z_r.
+        # The mean velocity over [t, r] is (z_t - z0_pred) / t; using
         # (z_t - z0_pred) / (t - r) would be wrong unless r == 0.
         x0_pred = None
         if self.cfg.precond == 'alphaflow_x' and diffusion_output is not None:

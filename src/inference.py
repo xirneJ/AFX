@@ -218,9 +218,9 @@ def reverse_recflow_step(
 
     # AlphaFlow-X predicts the clean latent directly.  Use it for decoding instead of
     # recomputing z_t - t * u; for AlphaFlow (velocity head) this falls back to the
-    # original expression.  Note that x0_cur is the clean latent at t=0, not z_r, so
-    # it must not be used as the interval endpoint for r > 0; state updates use the
-    # converted velocity below.
+    # original expression.  Note that x0_cur is obtained by extrapolating the interval
+    # mean velocity to t=0, not the interval endpoint z_r, so it must not be used as
+    # the endpoint for r > 0; state updates use the converted velocity below.
     x_denoised = x0_cur if x0_cur is not None else x_cur - t_cur * velocity_cur # [b, t, c, h, w]
     if not sampling_cfg.enable_consistency_sampling:
         # Euler step in reverse time
