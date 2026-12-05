@@ -14,7 +14,7 @@ from src.utils import misc
 #----------------------------------------------------------------------------
 
 def _get_x0_pred(extra_output) -> TensorLike | None:
-    """Return the model's direct clean-latent prediction, when it provides one."""
+    """Return the model's direct x0 prediction, when it provides one."""
     return None if extra_output is None else extra_output.get('x0_pred')
 
 #----------------------------------------------------------------------------
@@ -208,15 +208,20 @@ def reverse_recflow_step(
         velocity_cur_uncond, extra_output_uncond = net(x_cur, t_cur, sc_latents=sc_latents, return_extra_output=True, force_label_dropout=True, **model_kwargs) # [b, t, c, h, w], <any>
         velocity_cur = velocity_cur_uncond + cur_cfg_scale * (velocity_cur - velocity_cur_uncond) # [b, t, c, h, w]
         x0_cur_uncond = _get_x0_pred(extra_output_uncond)
+        if (x0_cur is None) != (x0_cur_uncond is None):
+            raise RuntimeError(
+                "Expected x0_pred to be available for both conditional and unconditional "
+                "passes when applying classifier-free guidance."
+            )
         if x0_cur is not None and x0_cur_uncond is not None:
-            # AlphaFlow-X: guide in clean-latent space so the direct z0 output can be decoded.
+            # AlphaFlow-X: guide in x0_pred space so the direct z0 output can be decoded.
             x0_cur = apply_cfg_to_x0(x0_cur, x0_cur_uncond, cur_cfg_scale) # [b, t, c, h, w]
 
     velocity_cur = velocity_cur.to(dtype) # [b, t, c, h, w]
     x0_cur = x0_cur.to(dtype) if x0_cur is not None else None # [b, t, c, h, w] or None
     sc_latents = extra_output.sc_latents if use_sc_latents else None # [b, lat_count, lat_dim]
 
-    # AlphaFlow-X predicts the clean latent directly.  Use it for decoding instead of
+    # AlphaFlow-X exposes x0_pred directly.  Use it for decoding instead of
     # recomputing z_t - t * u; for AlphaFlow (velocity head) this falls back to the
     # original expression.  Note that x0_cur is obtained by extrapolating the interval
     # mean velocity to t=0, not the interval endpoint z_r, so it must not be used as

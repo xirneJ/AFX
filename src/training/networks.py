@@ -259,12 +259,12 @@ class Diffusion(BaseNetwork):
         # 1/t term is part of the derivative.  Differentiating only the raw head
         # output would miss it.
         #
-        # z0_pred is the latent prediction obtained by extrapolating the
+        # x0_pred is the latent prediction obtained by extrapolating the
         # interval mean velocity to t=0.
         # For r=0, it corresponds to the clean-latent prediction.
         # For r>0, it must not be confused with the interval endpoint z_r.
-        # The mean velocity over [t, r] is (z_t - z0_pred) / t; using
-        # (z_t - z0_pred) / (t - r) would be wrong unless r == 0.
+        # The mean velocity over [t, r] is (z_t - x0_pred) / t; using
+        # (z_t - x0_pred) / (t - r) would be wrong unless r == 0.
         x0_pred = None
         if self.cfg.precond == 'alphaflow_x' and diffusion_output is not None:
             assert x_noised is not None and sigma is not None, \

@@ -66,11 +66,11 @@ def apply_cfg_to_x0(
     x0_uncond: torch.Tensor,
     scale: float,
 ) -> torch.Tensor:
-    """Apply classifier-free guidance in clean-latent space.
+    """Apply classifier-free guidance in the x0_pred space.
 
-    ``x0 = z_t - t * u`` is affine in ``u`` and ``t`` is shared by a batch
-    element, so guiding ``x0`` is equivalent to guiding the velocity.  Keeping
-    the guidance in x0 space lets the AlphaFlow-X sampler use the head's direct
-    clean-latent prediction for decoding.
+    ``x0_pred = z_t - t * u`` is affine in ``u`` and ``t`` is shared by a batch
+    element, so guiding ``x0_pred`` is equivalent to guiding the velocity.
+    Keeping the guidance in x0 space lets the AlphaFlow-X sampler use the
+    head's direct x0_pred output for decoding.
     """
     return x0_uncond + scale * (x0_cond - x0_uncond)
