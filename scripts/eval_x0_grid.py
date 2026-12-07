@@ -27,7 +27,19 @@ def parse_args():
     parser.add_argument('--batch-index', type=int, default=0)
     parser.add_argument('--seed', type=int, default=1234)
     parser.add_argument('--t-values', type=str, default='0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9')
+    parser.add_argument('--batch-cache', type=str, default=None,
+                        help='Fixed eval batch. Defaults to <out_dir>/eval_batch.pt.')
     return parser.parse_args()
+
+
+def _to_device(x, device):
+    if torch.is_tensor(x):
+        return x.to(device)
+    if isinstance(x, dict):
+        return EasyDict({k: _to_device(v, device) for k, v in x.items()})
+    if isinstance(x, (list, tuple)):
+        return type(x)(_to_device(v, device) for v in x)
+    return x
 
 
 def main():
@@ -54,20 +66,34 @@ def main():
     net, _, cfg = load_snapshot(ckpt_cfg, verbose=False, device=device)
     net = net.to(device).eval()
 
-    data = Data.init_from_cfg(cfg.dataset)
-    batch = None
-    for idx, b in enumerate(data.iterator):
-        if idx == args.batch_index:
-            batch = b
-            break
-    x, cond = construct_inputs_from_batch(batch, use_x_cond=cfg.model.use_x_cond, device=device)
+    data = None
+    cache_path = args.batch_cache or os.path.join(os.path.dirname(os.path.abspath(args.out)), 'eval_batch.pt')
+    if os.path.exists(cache_path):
+        cached = torch.load(cache_path, map_location='cpu', weights_only=False)
+        z0 = cached['z0'].to(device)
+        z1 = cached['z1'].to(device)
+        cond = _to_device(cached['cond'], device)
+        print(f'Loaded fixed eval batch from {cache_path}', flush=True)
+    else:
+        data = Data.init_from_cfg(cfg.dataset)
+        batch = None
+        for idx, b in enumerate(data.iterator):
+            if idx == args.batch_index:
+                batch = b
+                break
+        x, cond = construct_inputs_from_batch(batch, use_x_cond=cfg.model.use_x_cond, device=device)
 
-    loss_fn = construct_class_by_name(class_name=cfg.loss.target, cfg=cfg.loss).to(device)
-    with torch.no_grad():
-        z0 = loss_fn._maybe_encode(net, x, cond) # [b, 1, c, h, w], normalized
-        torch.manual_seed(args.seed)
-        z1 = torch.randn_like(z0)
-        v = z1 - z0
+        loss_fn = construct_class_by_name(class_name=cfg.loss.target, cfg=cfg.loss).to(device)
+        with torch.no_grad():
+            z0 = loss_fn._maybe_encode(net, x, cond) # [b, 1, c, h, w], normalized
+            torch.manual_seed(args.seed)
+            z1 = torch.randn_like(z0)
+
+        os.makedirs(os.path.dirname(os.path.abspath(cache_path)), exist_ok=True)
+        torch.save({'z0': z0.cpu(), 'z1': z1.cpu(), 'cond': _to_device(cond, 'cpu')}, cache_path)
+        print(f'Saved fixed eval batch to {cache_path}', flush=True)
+
+    v = z1 - z0
 
     t_values = [float(v) for v in args.t_values.split(',')]
     r_modes = {'r0': 0.0, 'rt': 1.0, 'r_half': 0.5}
